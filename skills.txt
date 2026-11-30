@@ -7,3 +7,5 @@ stablyai/orca skills/orca-cli
 stablyai/orca skills/orchestration
 heygen-com/hyperframes skills/hyperframes
 Leonxlnx/taste-skill skills/taste-skill design-taste-frontend
+juliobsz/skills awwwards
+juliobsz/skills jury

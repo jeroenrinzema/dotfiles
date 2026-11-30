@@ -16,6 +16,7 @@ The script is safe to rerun. It links or includes files from this repository and
 - `skills.txt`: global agent skills (repository, folder, and an optional install name when it differs from the folder), copied to `~/.agents/skills` and linked for Claude Code. Installed skills are kept on reruns; `DOTFILES_UPDATE_SKILLS=1 ./install.sh` refreshes them. Skills you keep as symlinks to a local checkout are left alone.
   Includes [HyperFrames](https://github.com/heygen-com/hyperframes/tree/main/skills/hyperframes), the video-creation router; it installs specialized workflows on demand.
   Includes [Taste Skill](https://github.com/Leonxlnx/taste-skill) as `design-taste-frontend`, for company and landing-page frontends. Its scripts need Node 22+ and Chrome, Edge, or Chromium; it adds a Claude Code Stop hook that runs its finish gate.
+  Includes [awwwards and jury](https://github.com/juliobsz/skills): `awwwards` builds award-caliber sites, `jury` scores any site like an Awwwards jury. Their scripts need Node 20+; Playwright and axe-core are installed on first use (by `awwwards` in the project, by `jury` in `~/.cache/jury`).
 - `skills/`: agent skills kept in this repository, linked into `~/.agents/skills` and `~/.claude/skills`.
   - `council`: multi-model review, one delegate per available frontier model (adapted from [tstack](https://github.com/t3dotgg/tstack/blob/main/skills/council/SKILL.md)).
 
