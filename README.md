@@ -16,48 +16,57 @@ The script is safe to rerun. It links or includes files from this repository and
 - `skills.txt`: global agent skills (repository and folder), copied to `~/.agents/skills` and linked for Claude Code. Installed skills are kept on reruns; `DOTFILES_UPDATE_SKILLS=1 ./install.sh` refreshes them. Skills you keep as symlinks to a local checkout are left alone.
   Includes [HyperFrames](https://github.com/heygen-com/hyperframes/tree/main/skills/hyperframes), the video-creation router; it installs specialized workflows on demand.
 
-## Signed commits in Coder devcontainers
+## SSH commit signing
 
-`git/gitconfig` enables SSH commit signing with the public key stored in this repository. Linux uses `ssh-keygen` and the key available through `SSH_AUTH_SOCK`; `git/macos.gitconfig` overrides only the signer to use 1Password directly. Private keys stay in 1Password, never in dotfiles or containers.
+`git/gitconfig` enables SSH commit signing. macOS keeps its existing 1Password-backed identity through `git/macos.gitconfig`. Linux Coder containers use the separate **Coder signing** key file instead; no SSH agent or connection to your Mac is needed when committing.
 
-Run `./install.sh` in each environment to include these settings. Git must support SSH signing (2.34+) and the container needs `ssh-keygen` with SSH signing support. Remove conflicting signing settings from your local `~/.gitconfig` if they override the includes; inspect them with:
+### New Coder containers
+
+The shared key is stored in the **Berkenweg** 1Password vault, item **Coder signing**, concealed field **private key** (`private_key`). Its fingerprint is:
+
+```text
+SHA256:/GR4sz+JCgpJp8Euk4wNJotfSrBD322oJe/juvsJGO8
+```
+
+The Kubernetes-backed `brainpod-devcontainer`, `palamond-devcontainer`, and `palamond-devcontainer-k8s` templates in [berkenweg](https://github.com/jeroenrinzema/berkenweg#coder) provision it only for workspace owner `jeroenrinzema`:
+
+1. External Secrets Operator reads 1Password into the `coder/coder-signing-jeroenrinzema` Kubernetes Secret. The read-only service-account token stays in the cluster, not in devcontainers.
+2. A pod init container stages the key in memory, owned by UID/GID `1000`, and the nested devcontainer receives `/run/secrets/coder-signing/private_key` read-only.
+3. The devcontainer CLI applies this dotfiles repository. `install.sh` copies the key to `~/.ssh/git-signing` with mode `0600` and sets a per-machine `user.signingkey` override after the shared Git includes.
+
+Templates must be published from berkenweg before creating workspaces with this setup. Existing containers do not acquire new mounts automatically. The older envbuilder and plain-Docker test templates are not configured for this Kubernetes Secret.
+
+The installer preserves a matching existing key and refuses to overwrite a different key or a symlink. A previously provisioned key remains usable when the mount is absent. Git must support SSH signing (2.34+), and `ssh-keygen` must be installed.
+
+The local key is unencrypted so unattended signing works. Protect workspace storage and backups: anyone with the private key can sign as this identity. Never commit private keys or tokens, bake them into images, or pass them through Terraform state.
+
+### Manual provisioning or recovery
+
+In a Linux container with 1Password CLI installed and authenticated, retrieve the same key rather than generating a new one:
+
+```shell
+install -d -m 0700 "$HOME/.ssh"
+op read \
+  "op://guvyd6ukai75trq3xhf3t4bxgi/3zfokj2umt63yuljzrgd5ssiom/private_key" \
+  --out-file "$HOME/.ssh/git-signing" --file-mode 0600
+./install.sh
+```
+
+Do not use `op read --force` to replace an existing key blindly. A new key would need a separate GitHub registration; restoring this key does not.
+
+Inspect the effective settings with:
 
 ```shell
 git config --show-origin --get-regexp \
   '^(user\.signingkey|gpg\.format|gpg\.ssh\.program|commit\.gpgsign)$'
+ssh-keygen -lf "$HOME/.ssh/git-signing"
 ```
 
-On your Mac, enable the 1Password SSH agent in 1Password settings. Connect directly to the devcontainer agent, not just its parent workspace:
+`SSH_AUTH_SOCK` may be unset and `ssh-add -l` may fail; neither is required for file-backed Git signing.
 
-```shell
-coder ssh -A \
-  --identity-agent "$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock" \
-  <workspace>.<agent>
-```
+### GitHub and rotation
 
-For example, `brainpod.brainpod` is the brainpod devcontainer. In that session, `ssh-add -l` must list the configured signing key, whose fingerprint is `SHA256:vu9/E1LUsHzKrmYIZxYqv35WT7CYFtjVLSKhLi6DD1o`. Approve signing requests in 1Password on your Mac.
+Register the public key once on GitHub under **Settings → SSH and GPG keys → New SSH key**, with title **Coder signing** and type **Signing Key**. Derive only the public part with `ssh-keygen -y -f ~/.ssh/git-signing`; never upload the private file.
 
-For OpenSSH or an SSH-based desktop IDE, configure forwarding on your Mac:
+External Secrets refreshes hourly. A key change in 1Password requires pod recreation to refresh the staged file, and the installer deliberately rejects a different existing local key. Rotation therefore requires registering the new public key, deliberately replacing the old workspace copies, and revoking the old GitHub signing key. Do not restart workspaces with running terminals or agents without planning the interruption.
 
-```shell
-coder config-ssh --yes -o ForwardAgent=yes
-```
-
-This replaces the saved `config-ssh` options; pass any other custom `-o` options you need in the same command. Do not use `--use-previous-options` when first enabling forwarding: it can keep the old options instead of applying the new one.
-
-Ensure `~/.ssh/config` selects the 1Password agent for Coder hosts. Keep this block outside Coder's managed section and before any broader `Host *` defaults:
-
-```sshconfig
-Host coder.* *.coder
-    IdentityAgent "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
-```
-
-Orca caveat: native remote terminals inherit the detached relay's environment, not the environment of a new OpenSSH login. On the installed build, a relay started without `SSH_AUTH_SOCK` continued creating terminals without an agent even after reconnecting. A reconnect alone is therefore not a reliable fix; native terminals need agent-socket propagation through the relay.
-
-For signing now, open a normal SSH session from your Mac, for example `ssh brainpod.brainpod.me.coder`, and run Git commands there. Signing through that exact host has been verified with the configured 1Password key. Do not restart the detached relay automatically: it owns running remote terminals and agents.
-
-Forward only to trusted workspaces: processes running as your remote user can request use of the forwarded keys. Forwarding lasts for the connection and is not automatically available in Coder browser terminals, background jobs, or unrelated sessions. Without the signing key, commits fail rather than silently becoming unsigned.
-
-Register the public key on GitHub as a **Signing key** under **Settings → SSH and GPG keys** for GitHub to show verified commits. Authentication-key registration alone is not enough.
-
-References: [Coder devcontainer SSH access](https://coder.com/docs/user-guides/devcontainers/working-with-dev-containers), [1Password agent forwarding](https://developer.1password.com/docs/ssh/agent/forwarding/).

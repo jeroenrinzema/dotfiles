@@ -34,6 +34,38 @@ if command -v delta >/dev/null 2>&1; then
 fi
 if [ "$(uname -s)" = Darwin ]; then
   git_include "${DOTFILES}/git/macos.gitconfig"
+elif [ "$(uname -s)" = Linux ]; then
+  signing_source=/run/secrets/coder-signing/private_key
+  signing_key="${HOME}/.ssh/git-signing"
+  if [ -e "${signing_source}" ] || [ -e "${signing_key}" ] || [ -L "${signing_key}" ]; then
+    install -d -m 0700 "${HOME}/.ssh"
+    if [ -L "${signing_key}" ]; then
+      log "Error: Git signing key must not be a symlink: ${signing_key}" >&2
+      exit 1
+    fi
+    if [ -e "${signing_source}" ]; then
+      signing_tmp="$(mktemp "${HOME}/.ssh/.git-signing.XXXXXX")"
+      trap 'rm -f "${signing_tmp}"' EXIT
+      install -m 0600 "${signing_source}" "${signing_tmp}"
+      signing_public="$(ssh-keygen -y -P '' -f "${signing_tmp}")"
+      if [ -e "${signing_key}" ]; then
+        chmod 0600 "${signing_key}"
+        existing_public="$(ssh-keygen -y -P '' -f "${signing_key}")"
+        if [ "${existing_public}" != "${signing_public}" ]; then
+          log "Error: Existing Git signing key differs from mounted key: ${signing_key}" >&2
+          exit 1
+        fi
+      else
+        ln "${signing_tmp}" "${signing_key}"
+      fi
+      rm -f "${signing_tmp}"
+      trap - EXIT
+    else
+      chmod 0600 "${signing_key}"
+      ssh-keygen -y -P '' -f "${signing_key}" >/dev/null
+    fi
+    git config --global user.signingkey "${signing_key}"
+  fi
 fi
 git config --global core.excludesFile "${DOTFILES}/git/ignore"
 if command -v git-lfs >/dev/null 2>&1; then
