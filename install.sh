@@ -126,9 +126,9 @@ log "Skills"
 skills_tmp="$(mktemp -d)"
 trap 'rm -rf "${skills_tmp}"' EXIT
 mkdir -p "${HOME}/.agents/skills" "${HOME}/.claude/skills"
-while read -r repo path; do
+while read -r repo path name; do
   case "${repo}" in '' | '#'*) continue ;; esac
-  name="$(basename "${path}")"
+  name="${name:-$(basename "${path}")}"
   dest="${HOME}/.agents/skills/${name}"
   if [ -L "${dest}" ]; then
     continue
@@ -146,5 +146,12 @@ while read -r repo path; do
     ln -s "${dest}" "${HOME}/.claude/skills/${name}"
   fi
 done <"${DOTFILES}/skills.txt"
+
+# Skills kept in this repository are linked, so edits here apply at once.
+for skill in "${DOTFILES}"/skills/*/; do
+  name="$(basename "${skill}")"
+  link "${DOTFILES}/skills/${name}" "${HOME}/.agents/skills/${name}"
+  link "${DOTFILES}/skills/${name}" "${HOME}/.claude/skills/${name}"
+done
 
 log "Done. Log in to omp once per machine: omp login"
